@@ -1,0 +1,82 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --color-bg: #05050f;
+  --color-primary: #7c3aed;
+  --color-secondary: #4a90d9;
+  --color-accent: #f59e0b;
+  --color-text: #f1f5f9;
+  --color-glass: rgba(255, 255, 255, 0.05);
+  --blur-glass: 24px;
+  transition:
+    --color-bg 1.2s ease,
+    --color-primary 1.2s ease,
+    --color-secondary 1.2s ease,
+    --color-accent 1.2s ease;
+  font-family: 'DM Sans', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: var(--color-bg);
+  color: var(--color-text);
+  overflow-x: hidden;
+  cursor: none;
+}
+
+@media (pointer: coarse) {
+  body {
+    cursor: auto;
+  }
+}
+
+button,
+textarea,
+input {
+  font: inherit;
+}
+
+textarea {
+  resize: none;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 60%, transparent);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--color-secondary), var(--color-accent));
+}
+
+.glass {
+  background: var(--color-glass);
+  backdrop-filter: blur(var(--blur-glass));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+}

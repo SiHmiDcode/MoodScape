@@ -1,0 +1,603 @@
+# 🧠 MOODSCAPE — Full Agent Build Prompt
+> Paste this entire prompt into Codex or any autonomous coding agent. No follow-up questions needed.
+
+---
+
+## MISSION
+
+Build a full production-ready web application called **Moodscape** — an emotionally intelligent interactive experience where a user describes how they feel in plain text, and the app responds with a dynamically generated, mood-matched immersive experience. The experience can be: a **particle animation**, an **interactive mini-game**, a **generative story**, a **breathing/meditation session**, a **motivational cinematic**, or a **celebratory world** — all rendered in the browser with no page reloads.
+
+**Run all installs and scaffolding immediately. Do not ask for permission. Do not pause for confirmation. Execute everything end-to-end.**
+
+---
+
+## TECH STACK
+
+```
+Framework:        React 18 + Vite
+Language:         TypeScript
+Styling:          Tailwind CSS v3 + custom CSS variables
+Animations:       GSAP (GreenSock) + Framer Motion
+3D / Canvas:      Three.js (r155+) + React Three Fiber + @react-three/drei
+Particles:        tsParticles / @tsparticles/react
+AI Integration:   Google Gemini 1.5 Flash API via fetch()
+State:            Zustand
+Audio:            Howler.js (ambient sound layers)
+Fonts:            Google Fonts (loaded via @fontsource or link tag)
+Icons:            Lucide React
+Linting:          ESLint + Prettier (auto-configured)
+```
+
+**Install everything in one shot:**
+```bash
+npm create vite@latest moodscape -- --template react-ts
+cd moodscape
+npm install gsap framer-motion three @react-three/fiber @react-three/drei @tsparticles/react @tsparticles/engine tsparticles-slim zustand howler @types/howler lucide-react tailwindcss postcss autoprefixer
+npx tailwindcss init -p
+npm install -D @types/three eslint prettier
+```
+
+---
+
+## ARCHITECTURE OVERVIEW
+
+```
+src/
+├── main.tsx
+├── App.tsx
+├── index.css                      # Global styles, CSS variables, fonts
+├── store/
+│   └── moodStore.ts               # Zustand global state
+├── lib/
+│   ├── geminiAPI.ts               # Gemini API call + mood parser
+│   └── audioManager.ts            # Howler ambient sound controller
+├── components/
+│   ├── MoodInput/
+│   │   ├── MoodInput.tsx          # Main text input UI
+│   │   └── FloatingOrb.tsx        # Animated orb that reacts to typing
+│   ├── Shell/
+│   │   ├── Background.tsx         # Dynamic WebGL background per mood
+│   │   └── TransitionOverlay.tsx  # Full-screen morph transition
+│   └── Experiences/
+│       ├── ExperienceRouter.tsx   # Routes mood → correct experience
+│       ├── SadComfort/
+│       │   ├── RainWorld.tsx      # Three.js rain + cozy cabin scene
+│       │   └── ComfortStory.tsx   # Typewriter story with parallax art
+│       ├── Anxious/
+│       │   ├── BreathingOrb.tsx   # Expanding SVG orb breathing guide
+│       │   └── CalmRipples.tsx    # Canvas ripple meditation
+│       ├── Doubtful/
+│       │   ├── StarConstellation.tsx  # Tap-to-connect stars = affirmations
+│       │   └── MirrorWords.tsx        # Motivational cinematic text burst
+│       ├── Happy/
+│       │   ├── ConfettiWorld.tsx  # Physics confetti + celebration
+│       │   └── BubbleGame.tsx     # Pop bubbles mini-game
+│       ├── Angry/
+│       │   ├── PunchBag.tsx       # Click-to-smash stress canvas game
+│       │   └── StormClear.tsx     # WebGL storm → clear sky transition
+│       ├── Bored/
+│       │   ├── MiniGame.tsx       # Procedural snake or asteroid-like game
+│       │   └── GenerativeArt.tsx  # Click-to-generate fractal art canvas
+│       └── Neutral/
+│           └── CosmicWander.tsx   # Three.js flythrough starfield
+└── assets/
+    └── sounds/                    # Ambient audio files (rain, calm, etc.)
+```
+
+---
+
+## DETAILED FEATURE SPECIFICATIONS
+
+---
+
+### 1. LANDING / MOOD INPUT SCREEN
+
+**Aesthetic direction:** Dark cosmic — deep midnight background (`#05050f`), soft neon-aurora gradients, glassmorphism card. Font: `Playfair Display` for headings, `DM Sans` for body.
+
+**Layout:**
+- Full-viewport dark background with a **live WebGL starfield** (Three.js, subtle parallax on mousemove)
+- Centered glassmorphism card: `backdrop-filter: blur(24px)`, subtle glow border
+- Large heading: **"How are you feeling right now?"** — animate in with GSAP staggered letter reveal on mount
+- Subheading fades in 400ms later: *"Describe it in your own words. We'll take it from there."*
+- Multiline `<textarea>` with:
+  - Placeholder cycling through examples: *"I feel like the world is too loud..."*, *"I'm on top of everything today!"*, *"I don't know if I'm good enough..."* — rotate every 3s with fade
+  - As the user types, a **Floating Orb** (see below) pulses and changes hue in real time
+  - Character counter (soft, bottom-right of textarea)
+- **Submit button:** Pill-shaped, gradient border, on hover: magnetic pull effect (GSAP) + ripple
+- Below the card: 3 small "mood chips" as quick shortcuts: 😔 Sad · 😤 Frustrated · 🌟 Excited — clicking pre-fills the textarea
+
+**FloatingOrb component:**
+- SVG/canvas blob that breathes (scale oscillation via GSAP sine)
+- Color shifts based on text sentiment keywords detected client-side in real time (no API needed at this stage):
+  - Sad/crying keywords → cool blue `#4a90d9`
+  - Anxious/scared → purple `#7c3aed`
+  - Angry → red-orange `#ef4444`
+  - Happy/great → gold `#f59e0b`
+  - Doubt/confidence → teal `#0d9488`
+  - Neutral → soft white `#e2e8f0`
+- Turbulence filter applied for organic blob shape (SVG `feTurbulence`)
+
+---
+
+### 2. GEMINI API INTEGRATION (`src/lib/geminiAPI.ts`)
+
+On submit, call the **Google Gemini 1.5 Flash** API with this logic:
+
+```typescript
+const SYSTEM_PROMPT = `
+You are an emotionally intelligent mood analyzer for a web app called Moodscape.
+The user will describe their current mood in free text.
+
+Your job is to return ONLY a valid JSON object (no markdown, no preamble, no backticks) with:
+{
+  "moodCategory": one of ["sad", "anxious", "doubtful", "happy", "angry", "bored", "neutral"],
+  "intensity": a number from 1 to 10,
+  "tone": a 2-word poetic description of their emotional state (e.g. "quiet storm", "heavy fog"),
+  "experienceType": one of ["rainWorld", "comfortStory", "breathingOrb", "calmRipples", "starConstellation", "mirrorWords", "confettiWorld", "bubbleGame", "punchBag", "stormClear", "miniGame", "generativeArt", "cosmicWander"],
+  "personalizedMessage": a warm, empathetic 1-2 sentence message addressing the user directly,
+  "affirmation": a powerful single sentence tailored to what they wrote,
+  "ambientSound": one of ["rain", "forest", "ocean", "cosmic", "fire", "silence"],
+  "colorPalette": {
+    "primary": hex color string,
+    "secondary": hex color string,
+    "accent": hex color string,
+    "background": hex color string
+  }
+}
+
+Choose the experience that will genuinely help this person right now.
+Map mood to experience wisely:
+- sad → rainWorld or comfortStory
+- anxious → breathingOrb or calmRipples
+- doubtful → starConstellation or mirrorWords
+- happy → confettiWorld or bubbleGame
+- angry → punchBag or stormClear
+- bored → miniGame or generativeArt
+- neutral → cosmicWander
+
+Return ONLY the JSON object. No explanation. No markdown. No wrapping. No backticks.
+`;
+
+export async function analyzeMood(userText: string): Promise<MoodAnalysis> {
+  const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      contents: [
+        {
+          parts: [
+            {
+              text: SYSTEM_PROMPT + "\n\nUser mood description: " + userText
+            }
+          ]
+        }
+      ],
+      generationConfig: {
+        temperature: 0.7,
+        maxOutputTokens: 500,
+      }
+    })
+  });
+
+  const data = await response.json();
+  const raw = data.candidates[0].content.parts[0].text.trim();
+  // Strip any accidental markdown code fences Gemini might add
+  const clean = raw.replace(/```json|```/g, "").trim();
+  return JSON.parse(clean) as MoodAnalysis;
+}
+```
+
+**Loading state:** While the API call is in-flight, show a full-screen **morphing transition** — the orb expands to fill the viewport, swirling into the mood's color palette (GSAP timeline). Duration ~1.8s. Then fade into the experience.
+
+---
+
+### 3. EXPERIENCE ROUTER (`ExperienceRouter.tsx`)
+
+Based on `moodAnalysis.experienceType`, render the correct experience component.
+
+Each experience receives props: `{ analysis: MoodAnalysis, onReset: () => void }`
+
+Every experience must include:
+- A **top HUD bar** (translucent, blurred): shows the `tone` label (e.g. *"quiet storm"*) + a subtle pulsing dot in the accent color + a `×` reset button (returns to input)
+- The `personalizedMessage` displayed as a soft floating caption (auto-dismissed after 6s, or tap to dismiss)
+- A bottom-right **"Share this moment"** button that generates a canvas screenshot using `html2canvas` (install it too)
+
+---
+
+### 4. EXPERIENCES — FULL SPECS
+
+---
+
+#### 🌧 `RainWorld` (sad, intensity-aware)
+
+- Three.js scene: rain particles falling (10,000 instances), fog, low ambient light
+- A cozy glowing window in the distance (simple geometry + emissive material)
+- Camera slowly drifts forward (GSAP)
+- Mouse parallax rotates the scene slightly
+- If intensity > 7: thunder flash (PointLight pulse) + distant rumble audio
+- The `affirmation` text appears letter-by-letter on a glass panel in front of camera
+
+---
+
+#### 📖 `ComfortStory` (sad, alt path)
+
+- Full-screen dark canvas with watercolor-style background (CSS radial gradients layered)
+- Claude generates a **short 5-paragraph comforting story** (make a second API call for this, stream the response)
+- Story displays with **typewriter effect** (GSAP `TextPlugin`)
+- Each paragraph triggers a subtle background color shift
+- Parallax floating elements: leaves, stars, soft light orbs (CSS + Framer Motion)
+- At the end: a glowing button "Read again" or "I feel better"
+
+---
+
+#### 🫁 `BreathingOrb` (anxious)
+
+- Full dark screen, single large SVG blob in center
+- **Breathing cycle** (4-7-8 technique or box breathing):
+  - INHALE 4s → orb grows (scale 1 → 1.8, GSAP ease)
+  - HOLD 7s → orb pulses gently
+  - EXHALE 8s → orb shrinks slowly
+  - Text label inside orb changes: "Breathe in..." / "Hold..." / "Release..."
+- Soft aurora gradient flows behind the orb
+- Cycle count shown: "Round 1 of 4"
+- After 4 rounds: orb dissolves into particles, affirmation fades in
+
+---
+
+#### 🌊 `CalmRipples` (anxious, alt)
+
+- Dark canvas with WebGL water surface (Three.js `MeshStandardMaterial` + displacement map)
+- User clicks anywhere → ripple expands from that point
+- Each ripple spawns a floating word from a calming word list: *peace*, *safe*, *here*, *enough*, *soft*
+- Ambient ocean sound
+- After 60s of interaction: screen slowly brightens, affirmation appears
+
+---
+
+#### ✨ `StarConstellation` (doubtful)
+
+- Black canvas filled with ~200 softly twinkling stars (Three.js Points)
+- User clicks stars to connect them with glowing lines (constellation drawing)
+- When 3+ stars are connected: a **strength affirmation** pops up near the constellation
+- 5 hidden "mega-stars" — connecting all 5 triggers a full-screen cosmic burst (GSAP explosion)
+- Bottom overlay: *"Every star you connect is a strength you already have."*
+
+---
+
+#### 💥 `MirrorWords` (doubtful, alt)
+
+- Black screen, user's own words reflected back in a cinematic sequence:
+  - First: their original text appears in small gray font, center screen
+  - Then: GSAP staggered burst — each word flies off in random directions
+  - New words replace them one by one in huge bold white text: empowering rewrites of what they said
+  - E.g. "I'm not good enough" → "YOU. ARE. ENOUGH." (each word slams in with impact)
+- Score: get Claude to return 5 reframed power phrases as part of the analysis
+- Final frame: all power phrases orbit the center, user can tap each to expand it
+
+---
+
+#### 🎉 `ConfettiWorld` (happy)
+
+- Full viewport canvas celebration:
+  - Physics-based confetti (Matter.js or custom canvas) in the mood's color palette
+  - Balloons float up from bottom (SVG + Framer Motion spring physics)
+  - Fireworks burst on click (canvas particle system)
+- Joyful upbeat audio (short looping tone, Howler)
+- Big message in center: affirmation in playful bouncy font (`Fredoka One`)
+- "Make it rain 🎊" button — triggers 3x more confetti
+
+---
+
+#### 🫧 `BubbleGame` (happy, alt)
+
+- Canvas mini-game: colorful bubbles float upward
+- User pops them by clicking — each pop reveals an affirmation or emoji
+- Combo system: pop 5 in a row → screen flashes gold + "AMAZING!" text burst
+- Score counter top-right
+- Bubbles spawn faster the longer you play
+- After 60s: final score + "You're on fire 🔥"
+
+---
+
+#### 👊 `PunchBag` (angry)
+
+- Canvas game: a stylized punching bag hangs from the top
+- Click/tap to punch — bag swings realistically (spring physics via custom canvas math)
+- Each punch: impact flash, screen micro-shake (GSAP `shakeX`), particle burst
+- **Anger meter** depletes with each punch (progress bar, top of screen)
+- When meter hits zero: bag dissolves → calm blue fills the screen → deep breath prompt
+- Text as you punch: *"Let it out."*, *"It's okay."*, *"Release it."*
+
+---
+
+#### ⛈ `StormClear` (angry, alt)
+
+- Three.js scene: stormy sky with moving dark clouds
+- As user holds down mouse/touch: lightning strikes, clouds churn (animated noise shader)
+- After 10s of "venting": clouds slowly part (GSAP timeline)
+- Sunlight breaks through (PointLight + lens flare via `@react-three/drei`)
+- Screen gradually warms: color grading shifts from cold blue-gray → warm gold
+- Affirmation rises with the light
+
+---
+
+#### 🕹 `MiniGame` (bored)
+
+- A complete playable **asteroid-shooter** or **snake** game built on HTML5 Canvas
+- Asteroid variant:
+  - WASD/arrow keys to move ship
+  - Spacebar to shoot
+  - Asteroids split on hit (3 → 2 → 1)
+  - Score, lives, level displayed
+  - Ships have a neon retro aesthetic
+  - Game over → high score saved to `localStorage`
+- Fully commented code, smooth 60fps via `requestAnimationFrame`
+
+---
+
+#### 🎨 `GenerativeArt` (bored, alt)
+
+- Full canvas generative art studio:
+  - Each click spawns a fractal tree / Lissajous curve / flow field from that point
+  - Color influenced by mouse velocity
+  - 4 algorithm modes (top toolbar): Flow Field · Fractal Trees · Voronoi · Noise Waves
+  - "Save artwork" button exports canvas as PNG
+  - "Clear" button with satisfying dissolve animation
+
+---
+
+#### 🌌 `CosmicWander` (neutral)
+
+- Three.js flythrough: infinite starfield tunnel
+- Camera moves forward automatically (warp speed feel)
+- User mouse steers the camera direction (subtle)
+- Randomly placed nebula clouds (billboarded sprites with additive blending)
+- Ambient cosmic drone audio (Howler)
+- Affirmation drifts past like a sign in space
+
+---
+
+### 5. GLOBAL UI SYSTEM
+
+**Color scheme** (dynamic CSS variables, updated per mood response):
+```css
+:root {
+  --color-bg: #05050f;
+  --color-primary: #7c3aed;
+  --color-secondary: #4a90d9;
+  --color-accent: #f59e0b;
+  --color-text: #f1f5f9;
+  --color-glass: rgba(255,255,255,0.05);
+  --blur-glass: 24px;
+}
+```
+After API response, inject mood's `colorPalette` into CSS variables with a smooth `transition: all 1.2s ease`.
+
+**Typography:**
+- Load via `<link>` in `index.html`:
+  - `Playfair Display` (italic 400, bold 700) — headings
+  - `DM Sans` (300, 400, 500) — body
+  - `Fredoka One` (400) — playful/game text
+  - `Space Mono` (400) — monospace/code/scores
+
+**Glassmorphism utility class:**
+```css
+.glass {
+  background: var(--color-glass);
+  backdrop-filter: blur(var(--blur-glass));
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 20px;
+}
+```
+
+**Cursor:** Custom cursor — small glowing dot that trails the real cursor (pure CSS + JS `mousemove` update).
+
+**Scrollbar:** Styled thin, matching accent color.
+
+**Page transitions:** `TransitionOverlay.tsx` — a full-screen div that morphs between experiences using GSAP timeline:
+1. Overlay fades in (300ms)
+2. Color floods from center (scale transform)
+3. New experience mounts underneath
+4. Overlay fades out (400ms)
+
+---
+
+### 6. AUDIO SYSTEM (`audioManager.ts`)
+
+Use **Howler.js** for ambient layered audio:
+
+```typescript
+import { Howl } from 'howler';
+
+const sounds: Record<string, Howl> = {
+  rain: new Howl({ src: ['/sounds/rain.mp3'], loop: true, volume: 0 }),
+  forest: new Howl({ src: ['/sounds/forest.mp3'], loop: true, volume: 0 }),
+  ocean: new Howl({ src: ['/sounds/ocean.mp3'], loop: true, volume: 0 }),
+  cosmic: new Howl({ src: ['/sounds/cosmic.mp3'], loop: true, volume: 0 }),
+  fire: new Howl({ src: ['/sounds/fire.mp3'], loop: true, volume: 0 }),
+};
+
+export function crossfadeTo(soundKey: string, duration = 2000) {
+  // Fade out all playing sounds, fade in target
+}
+```
+
+Use free audio from: `https://freesound.org` or `https://pixabay.com/music/` — download via script and place in `/public/sounds/`.  
+Add a **mute toggle** button (floating, bottom-left, speaker icon via Lucide React).
+
+---
+
+### 7. STATE MANAGEMENT (`moodStore.ts`)
+
+```typescript
+import { create } from 'zustand';
+
+interface MoodState {
+  phase: 'input' | 'loading' | 'experience';
+  userInput: string;
+  analysis: MoodAnalysis | null;
+  experienceHistory: MoodAnalysis[];
+  setPhase: (phase: MoodState['phase']) => void;
+  setAnalysis: (analysis: MoodAnalysis) => void;
+  reset: () => void;
+}
+```
+
+---
+
+### 8. ENVIRONMENT SETUP
+
+Create `.env.example`:
+```
+VITE_GEMINI_API_KEY=your_gemini_api_key_here
+```
+
+Create `.env`:
+```
+VITE_GEMINI_API_KEY=
+```
+
+In `README.md`, clearly document:
+1. `cp .env.example .env`
+2. Add your Gemini API key after the `=` sign
+3. `npm install && npm run dev`
+
+---
+
+### 📋 HOW TO GET YOUR FREE GEMINI API KEY (For Beginners)
+
+Follow these steps exactly — it takes about 2 minutes:
+
+**Step 1 — Go to Google AI Studio**
+Open your browser and go to: `https://aistudio.google.com`
+Sign in with your Google account (Gmail works).
+
+**Step 2 — Get your API key**
+- Click the button that says **"Get API key"** (top-left area)
+- Click **"Create API key"**
+- A long string of letters and numbers will appear — that's your key
+- Click the copy icon to copy it
+
+**Step 3 — Create the .env file**
+After the agent builds the project, look inside the project folder for a file called `.env.example`.
+- Duplicate that file and rename the copy to exactly: `.env` (just dot-env, no other extension)
+- Open `.env` in any text editor (Notepad on Windows, TextEdit on Mac)
+- You'll see this line:
+  ```
+  VITE_GEMINI_API_KEY=
+  ```
+- Paste your key right after the `=` sign, no spaces:
+  ```
+  VITE_GEMINI_API_KEY=AIzaSyXXXXXXXXXXXXXXXXXXXXXXXXX
+  ```
+- Save the file
+
+**Step 4 — Start the app**
+Open a terminal in the project folder and run:
+```bash
+npm install
+npm run dev
+```
+Then open your browser to `http://localhost:5173` — the app will be running!
+
+**⚠️ Important rules for your API key:**
+- NEVER share your `.env` file with anyone
+- NEVER post your key on GitHub (the `.gitignore` file will protect you automatically)
+- If you accidentally share it, go back to Google AI Studio and delete it, then create a new one
+
+---
+
+### 9. RESPONSIVE DESIGN
+
+- Mobile-first layout using Tailwind breakpoints
+- Touch events supported in all canvas interactions (`touchstart`, `touchmove`, `touchend`)
+- On mobile: textarea is full-width, orb is smaller (30vw max)
+- Three.js scenes use `camera.aspect` recalculated on resize
+- All canvas games work with both mouse and touch
+
+---
+
+### 10. PERFORMANCE
+
+- Three.js scenes: use `instancedMesh` for particle systems (not individual meshes)
+- Canvas games: use `requestAnimationFrame` with delta-time clamping
+- Lazy-load each Experience component with `React.lazy` + `Suspense`
+- GSAP: use `gsap.context()` for cleanup on unmount
+- Framer Motion: use `AnimatePresence` for exit animations
+- Images: none needed (all generative)
+
+---
+
+### 11. ACCESSIBILITY
+
+- All interactive elements have `aria-label`
+- Color contrast meets WCAG AA for text overlays
+- Keyboard navigation: Tab through input, Enter to submit, Escape to reset
+- Motion: respect `prefers-reduced-motion` — fallback to fade-only transitions
+- Screen reader: announce mood analysis result via `aria-live` region
+
+---
+
+### 12. EASTER EGGS & POLISH
+
+- If user types "I love you" → special rose petal particle rain
+- If user types "I'm tired" → a small animated moon icon appears and winks
+- If user submits 3 times in one session → unlock a secret "dream mode" experience (psychedelic Three.js shader art)
+- Konami code (↑↑↓↓←→←→BA) → triggers confetti + plays a triumphant sound
+- Every time the user clicks "I feel better" → a star is added to a persistent constellation (localStorage) visible in the top corner
+
+---
+
+### 13. FINAL BUILD
+
+```bash
+npm run build
+```
+
+Output in `/dist` should be fully static, deployable to Vercel / Netlify / GitHub Pages.
+
+Add `vercel.json`:
+```json
+{
+  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+}
+```
+
+---
+
+### 14. DELIVERABLE CHECKLIST
+
+- [ ] All 13+ experience components implemented and functional
+- [ ] Gemini API call with correct URL, headers, and JSON parsing
+- [ ] GSAP animations on input screen (letter reveal, orb pulse, submit hover)
+- [ ] Three.js background starfield on landing
+- [ ] Full-screen morphing transition between phases
+- [ ] Mood-reactive CSS variables updated per response
+- [ ] Audio system with crossfade
+- [ ] Mobile touch support
+- [ ] `README.md` with setup instructions
+- [ ] `.env.example` file
+- [ ] No broken imports, no TypeScript errors
+- [ ] `npm run build` succeeds with zero errors
+
+---
+
+## AGENT RULES
+
+1. **Do not ask for confirmation before running any command.**
+2. **Do not ask which features to include — build ALL of them.**
+3. **Do not stub or placeholder any experience — implement each fully.**
+4. **If a library has a breaking API change, adapt — do not stop.**
+5. **Write clean, typed TypeScript throughout.**
+6. **Comment complex logic (shaders, game loops, physics).**
+7. **If you hit an ambiguity, make the most creative, impressive choice.**
+8. **The final product must be runnable with `npm install && npm run dev` after adding the Gemini API key to `.env`.**
+
+---
+
+*Built with soul. Designed for humans. Powered by Gemini.*
